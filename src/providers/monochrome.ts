@@ -23,7 +23,7 @@ export class MonochromeProvider implements QobuzProvider {
 
     // Verify the actual audio signature instead of trusting the provider's format label.
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
 
     try {
       const probe = await fetch(streamUrl, {

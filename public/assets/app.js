@@ -741,30 +741,47 @@
     }
   }
 
-  function mintGuestGateway() {
-    fetch('/api/auth/guest', { method: 'POST' })
-      .then(function (r) { return r.json(); })
-      .then(function (session) {
-        if (!session || !session.user || !session.user.email) throw new Error('Guest session error');
-        return fetch('/api/user/claim-addon', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: session.user.email }),
-        });
-      })
-      .then(function (r) { return r.json(); })
-      .then(function (res) {
-        if (res && res.ok && res.slug) {
-          setPersonalGateway(res.slug);
-          showToast('Guest gateway minted');
-        } else {
-          showToast(res.error || 'Guest gateway claim failed');
-        }
-      })
-      .catch(function () {
-        showToast('Could not mint guest gateway');
+  
+function mintGuestGateway() {
+  showToast('Mint button clicked');
+
+  fetch('/api/auth/guest', { method: 'POST' })
+    .then(function (r) {
+      showToast('Guest API status: ' + r.status);
+      return r.json();
+    })
+    .then(function (session) {
+      console.log('GUEST SESSION:', session);
+
+      if (!session || !session.user || !session.user.email) {
+        throw new Error('Guest session missing email');
+      }
+
+      return fetch('/api/user/claim-addon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: session.user.email }),
       });
-  }
+    })
+    .then(function (r) {
+      showToast('Claim API status: ' + r.status);
+      return r.json();
+    })
+    .then(function (res) {
+      console.log('CLAIM RESPONSE:', res);
+
+      if (res && res.ok && res.slug) {
+        setPersonalGateway(res.slug);
+        showToast('Guest gateway minted');
+      } else {
+        showToast(res.error || 'Claim failed');
+      }
+    })
+    .catch(function (err) {
+      console.error('MINT ERROR:', err);
+      showToast(err.message || 'Mint failed');
+    });
+}
 
   function openClaimPrompt() {
     var email = window.prompt('Enter your permanent email to claim a personal gateway slug:');

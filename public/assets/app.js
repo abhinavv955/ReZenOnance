@@ -741,6 +741,18 @@
     }
   }
 
+  
+  function setPersonalGateway(slug) {
+    personalManifestUrl = origin + '/u/' + encodeURIComponent(slug) + '/manifest.json';
+    if ($('personal-url-text')) $('personal-url-text').textContent = personalManifestUrl;
+    if ($('personal-status-tag')) $('personal-status-tag').textContent = 'Active · ' + slug;
+    if ($('personal-actions')) {
+      $('personal-actions').innerHTML =
+        '<button class="btn btn--solid btn--sm" onclick="copySplitLink(\'/u/' + encodeURIComponent(slug) + '/manifest.json\', \'Personal Gateway\')">Copy Gateway Link</button>' +
+        '<button class="btn btn--ghost btn--sm" onclick="openBitChord(\'personal\')">BitChord</button>';
+    }
+  }
+
   function mintGuestGateway() {
     fetch('/api/auth/guest', { method: 'POST' })
       .then(function (r) { return r.json(); })
@@ -754,9 +766,11 @@
       })
       .then(function (r) { return r.json(); })
       .then(function (res) {
-        if (res && res.addon && res.addon.addon_slug) {
-          setPersonalGateway(res.addon.addon_slug);
+        if (res && res.ok && res.slug) {
+          setPersonalGateway(res.slug);
           showToast('Guest gateway minted');
+        } else {
+          showToast(res.error || 'Guest gateway claim failed');
         }
       })
       .catch(function () {
@@ -774,8 +788,8 @@
     })
       .then(function (r) { return r.json(); })
       .then(function (res) {
-        if (res && res.addon && res.addon.addon_slug) {
-          setPersonalGateway(res.addon.addon_slug);
+        if (res && res.ok && res.slug) {
+          setPersonalGateway(res.slug);
           showToast('Personal gateway active');
         } else {
           showToast(res.error || 'Claim failed');

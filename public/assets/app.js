@@ -729,19 +729,7 @@
       })
       .catch(function () {});
   }
-
-  function setPersonalGateway(slug) {
-    personalManifestUrl = origin + '/u/' + encodeURIComponent(slug) + '/manifest.json';
-    if ($('personal-url-text')) $('personal-url-text').textContent = personalManifestUrl;
-    if ($('personal-status-tag')) $('personal-status-tag').textContent = 'Active · ' + slug;
-    if ($('personal-actions')) {
-      $('personal-actions').innerHTML =
-        '<button class="btn btn--solid btn--sm" onclick="copySplitLink(\'/u/' + encodeURIComponent(slug) + '/manifest.json\', \'Personal Gateway\')">Copy Gateway Link</button>' +
-        '<button class="btn btn--ghost btn--sm" onclick="openBitChord(\'personal\')">BitChord</button>';
-    }
-  }
-
-  
+ 
   function setPersonalGateway(slug) {
     personalManifestUrl = origin + '/u/' + encodeURIComponent(slug) + '/manifest.json';
     if ($('personal-url-text')) $('personal-url-text').textContent = personalManifestUrl;

@@ -1,3 +1,4 @@
+
 import type { QobuzProvider, QobuzStream, QobuzTrack, Quality } from '../types.js';
 
 export interface DynamicSource {
@@ -97,6 +98,10 @@ export class RacingProvider implements QobuzProvider {
   }
 
   async getStream(trackId: string, quality: Quality, atmos: string): Promise<QobuzStream | null> {
+    const isLossless = quality === 'LOSSLESS';
+    const isAcceptableStream = (stream: QobuzStream | null): stream is QobuzStream =>
+      !!stream && (!isLossless || stream.format?.toLowerCase() === 'flac');
+
     const separator = trackId.indexOf(':');
     if (separator > 0) {
       const sourceName = trackId.slice(0, separator);
@@ -107,22 +112,28 @@ export class RacingProvider implements QobuzProvider {
         candidate.id === normalizedSourceName ||
         candidate.name === sourceName
       ));
+
       if (source && source.enabled !== false) {
-        const stream = await source.provider.getStream(upstreamId, quality, atmos);
-        if (stream) return stream;
+        try {
+          const stream = await source.provider.getStream(upstreamId, quality, atmos);
+          if (isAcceptableStream(stream)) return stream;
+        } catch {
+          // Continue only with acceptable fallback streams.
+        }
       }
     }
 
-    // Fallback: Try all enabled providers if prefix was missing or primary provider had no stream
+    // Never return AAC or another lossy format for a LOSSLESS request.
     for (const source of this.sources.filter(s => s.enabled !== false)) {
       try {
         const cleanId = trackId.includes(':') ? trackId.slice(trackId.lastIndexOf(':') + 1) : trackId;
         const stream = await source.provider.getStream(cleanId, quality, atmos);
-        if (stream) return stream;
+        if (isAcceptableStream(stream)) return stream;
       } catch {
-        // Continue fallback attempts
+        // Continue fallback attempts.
       }
     }
+
     return null;
   }
 }

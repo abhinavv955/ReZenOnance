@@ -1444,6 +1444,15 @@ function registerAddon(prefix: string, provider: QobuzProvider, manifest: { id: 
 
     try {
       let upstreamRes = await fetchAudioUpstream(stream.url);
+console.log('[AUDIO-DIAG]', {
+  provider: providerSlug,
+  quality,
+  format: stream.format,
+  cached: usedCache,
+  httpStatus: upstreamRes.status,
+  contentType: upstreamRes.headers.get('content-type'),
+  contentLength: upstreamRes.headers.get('content-length'),
+});
 
       // If cached URL expired upstream (e.g., 401/403/410/502), auto-refresh once seamlessly
       if (!upstreamRes.ok && upstreamRes.status !== 206 && usedCache) {

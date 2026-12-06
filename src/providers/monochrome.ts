@@ -1,3 +1,5 @@
+
+
 import type { Config } from '../config.js';
 import type { QobuzProvider, QobuzStream, QobuzTrack, Quality } from '../types.js';
 import { UpstreamError } from './http.js';
@@ -16,46 +18,87 @@ export class MonochromeProvider implements QobuzProvider {
   async getStream(trackId: string, _quality: Quality, _atmos: string): Promise<QobuzStream | null> {
     const cleanId = trackId.includes(':') ? trackId.slice(trackId.lastIndexOf(':') + 1) : trackId;
     if (!/^[A-Za-z0-9_-]+$/.test(cleanId)) return null;
+
     const streamUrl = new URL(`/track/${encodeURIComponent(cleanId)}`, this.baseUrl()).toString();
 
-    // Verify stream availability so we do not return 429 blocked dead URLs
+    // Verify the actual audio signature instead of trusting the provider's format label.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
       const probe = await fetch(streamUrl, {
-        method: 'HEAD',
+        method: 'GET',
         headers: {
+          'range': 'bytes=0-3',
           'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
           referer: 'https://monochrome.st/',
           origin: 'https://monochrome.st',
         },
         signal: controller.signal,
-      }).finally(() => clearTimeout(timeout));
+      });
 
-      if (probe.status === 429 || probe.status >= 400) {
+      if (!probe.ok || (probe.status !== 200 && probe.status !== 206) || !probe.body) {
+        await probe.body?.cancel().catch(() => {});
         return null;
       }
-    } catch {
-      // If probe timed out or failed, do not serve an unplayable stream
-      return null;
-    }
 
-    return {
-      url: streamUrl,
-      format: 'flac', quality: 'LOSSLESS', manifest: 'none', encrypted: false,
-    };
+      const reader = probe.body.getReader();
+
+      try {
+        const { value, done } = await reader.read();
+
+        if (done || !value || value.length < 4) return null;
+
+        const signature = new TextDecoder().decode(value.subarray(0, 4));
+
+        if (signature !== 'fLaC') {
+          console.log('[MONOCHROME-FORMAT]', {
+            trackId: cleanId,
+            detected: signature,
+            accepted: false,
+          });
+          return null;
+        }
+
+        console.log('[MONOCHROME-FORMAT]', {
+          trackId: cleanId,
+          detected: 'FLAC',
+          accepted: true,
+        });
+
+        return {
+          url: streamUrl,
+          format: 'flac',
+          quality: 'LOSSLESS',
+          manifest: 'none',
+          encrypted: false,
+        };
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    } catch (error) {
+      console.log('[MONOCHROME-PROBE-ERROR]', String(error));
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
-  private baseUrl(): string { return this.config.monochromeBaseUrl ?? 'https://tracks.monochrome.st'; }
+  private baseUrl(): string {
+    return this.config.monochromeBaseUrl ?? 'https://tracks.monochrome.st';
+  }
 
   private async request(path: string, params: Record<string, string>): Promise<unknown> {
     const url = new URL(path, this.baseUrl());
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     let lastError: unknown;
     const maxAttempts = Math.max(this.config.upstreamRetries ?? 1, 2);
+
     for (let attempt = 0; attempt <= maxAttempts; attempt += 1) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), Math.max(this.config.requestTimeoutMs, 10000));
+
       try {
         const response = await fetch(url, {
           headers: {
@@ -67,21 +110,32 @@ export class MonochromeProvider implements QobuzProvider {
           },
           signal: controller.signal,
         });
+
         if (!response.ok) {
           const detail = await response.text().catch(() => '');
           throw new UpstreamError(response.status >= 500 ? 502 : response.status, `Monochrome returned HTTP ${response.status}: ${detail.slice(0, 100)}`);
         }
+
         let body: unknown;
-        try { body = await response.json(); } catch { throw new UpstreamError(502, 'Monochrome returned invalid JSON'); }
+        try {
+          body = await response.json();
+        } catch {
+          throw new UpstreamError(502, 'Monochrome returned invalid JSON');
+        }
+
         return body;
       } catch (error) {
         lastError = error;
         if (error instanceof UpstreamError && error.status < 500) throw error;
+
         if (attempt < maxAttempts) {
           await delay(200 * (2 ** attempt) + Math.floor(Math.random() * 100));
         }
-      } finally { clearTimeout(timeout); }
+      } finally {
+        clearTimeout(timeout);
+      }
     }
+
     if (lastError instanceof UpstreamError) throw lastError;
     throw new UpstreamError(502, 'Monochrome request failed');
   }
@@ -94,14 +148,23 @@ function delay(ms: number): Promise<void> {
 function toTrack(raw: RecordValue): QobuzTrack | null {
   const id = raw.id ?? raw.trackId;
   const title = raw.title;
+
   if ((typeof id !== 'number' && typeof id !== 'string') || typeof title !== 'string' || !title.trim()) return null;
+
   const artists = Array.isArray(raw.artistNames) ? raw.artistNames.filter((v): v is string => typeof v === 'string') : [];
   const duration = typeof raw.duration === 'number' ? Math.round(raw.duration / 1000) : undefined;
+
   return {
-    upstreamId: String(id), title: title.trim(), artist: artists.join(', ') || undefined,
+    upstreamId: String(id),
+    title: title.trim(),
+    artist: artists.join(', ') || undefined,
     artworkURL: typeof raw.artwork === 'string' ? raw.artwork : undefined,
-    duration, format: 'flac', audioQuality: 'LOSSLESS',
+    duration,
+    format: 'flac',
+    audioQuality: 'LOSSLESS',
   };
 }
 
-function isRecord(value: unknown): value is RecordValue { return typeof value === 'object' && value !== null; }
+function isRecord(value: unknown): value is RecordValue {
+  return typeof value === 'object' && value !== null;
+}
